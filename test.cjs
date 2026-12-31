@@ -42,4 +42,21 @@ assert.equal(els.time.textContent,'2:20')
 els.swim.value='1:72'
 els.params.oninput()
 assert.ok(els.toggle.disabled && els.plan.hidden)
-console.log('All checks passed')
+// Capture the actual download payload without touching the filesystem.
+els.swim.value='2:20'
+els.params.oninput()
+let csvBlob,download
+ctx.Blob=Blob
+ctx.URL={createObjectURL(blob){csvBlob=blob;return 'blob:local-test'}}
+ctx.setTimeout=()=>{}
+ctx.document.createElement=()=>({click(){download=this.download}})
+els.save.onclick()
+assert.equal(download,'pool-set.csv')
+csvBlob.text().then(text=>{
+  const rows=text.split('\r\n')
+  assert.equal(rows.length,11)
+  assert.equal(rows[0],'组次,出发,到边,累计米数')
+  assert.equal(rows[1],'1,0:00,2:20,100')
+  assert.equal(rows[10],'10,27:00,29:20,1000')
+  console.log('All checks passed')
+}).catch(error=>{console.error(error);process.exitCode=1})
