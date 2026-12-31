@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>泳道时钟 · Pool Set Clock</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#ecf4f4;color:#123846;font:16px/1.5 system-ui,sans-serif}main{max-width:870px;margin:auto;padding:24px 16px}header,nav,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}h1{font-size:22px;margin:0}small,header span{color:#416571;font-size:13px}header span{letter-spacing:2px}section{margin-top:20px;border-radius:22px;background:white;padding:clamp(16px,4vw,30px)}.face{background:#082f43;color:white;text-align:center;position:relative;overflow:hidden}.face:before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(110deg,transparent 0 65px,#ffffff06 65px 67px);pointer-events:none}#phase{color:#87f4d0;font-weight:700}.rest #phase{color:#ffca85}#time{font:700 clamp(68px,15vw,132px)/1.18 ui-monospace,monospace;letter-spacing:-.07em;padding-right:.07em}#hint{color:#bbd9e2;font-variant-numeric:tabular-nums}progress{width:100%;height:9px;display:block;margin:22px auto;accent-color:#66edc4}button,input{font:inherit;border-radius:12px;padding:12px;min-height:46px}button{border:0;cursor:pointer;font-weight:650;background:#d9eeef;color:#123846}button:hover{filter:brightness(.95)}button:disabled{opacity:.48;cursor:default}nav button{flex:1;background:#245066;color:white}#toggle{flex:2;background:#81f5cd;color:#073446}label{font-size:14px;color:#405e69}input{display:block;width:100%;min-width:0;margin-top:6px;border:1px solid #b9d1d4;background:#f6fafa;color:#092f40;font-size:19px}fieldset,.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;border:0;padding:0;margin:18px 0}.stats{border-top:1px solid #dce8e9;padding-top:18px}.stats b{display:block;font-size:22px;font-variant-numeric:tabular-nums}#error{color:#a53322}summary{cursor:pointer;font-weight:650}table{width:100%;border-collapse:collapse;text-align:right;font-size:14px;font-variant-numeric:tabular-nums}td,th{padding:10px 4px;border-bottom:1px solid #dce8e9}td:first-child,th:first-child{text-align:left}footer{padding:16px 4px;color:#476673;font-size:13px}@media(max-width:580px){fieldset,.stats{grid-template-columns:repeat(2,minmax(0,1fr))}header span{font-size:11px}nav button{padding:10px 7px}}
+</style>
+<main>
+<header><h1>泳道时钟</h1><span>POOL SET CLOCK</span></header>
+<section class="face" id="face">
+<div id="phase" role="status"></div><div id="time"></div><div id="hint"></div>
+<progress aria-label="整套训练进度" id="bar" max="1" value="0"></progress>
+<nav><button id="reset">复位</button><button id="toggle">开始</button><button id="skip">下一段</button></nav>
+</section>
+<section>
+<div class="row"><strong>分组计划</strong><button id="example">恢复示例</button></div>
+<fieldset id="params">
+<label>组数<input type="number" id="sets" min="1" max="100" value="10"></label>
+<label>每组距离 (米)<input type="number" id="meters" min="1" max="10000" value="100"></label>
+<label>每组泳时 (分:秒)<input id="swim" value="2:20" maxlength="6"></label>
+<label>组间休息 (秒)<input type="number" id="rest" min="0" max="3600" value="40"></label>
+</fieldset>
+<div role="alert" id="error"></div>
+<div id="plan">
+<div class="stats"><div><small>总距离</small><b id="dist"></b></div><div><small>净泳时</small><b id="active"></b></div><div><small>含休息总时</small><b id="total"></b></div><div><small>每百米配速</small><b id="pace"></b></div></div>
+<div class="row"><small>最后一组结束后不加休息。</small><button id="save">导出 CSV</button></div>
+<details><summary>查看出发时间表</summary><table><thead><tr><th>组次</th><th>出发</th><th>到边</th><th>累计米数</th></tr></thead><tbody id="rows"></tbody></table></details>
+</div>
+</section>
+<footer>离线运行 · 复位后可修改计划。下一段会跳过当前剩余时间。计时期间请保持屏幕常亮，刷新页面会重置。</footer>
+</main>
+<script id="core">
+function clock(seconds){
+  const s=Math.round(seconds), pad=n=>String(n).padStart(2,'0')
+  return (s>=3600?Math.floor(s/3600)+':'+pad(Math.floor(s/60)%60):Math.floor(s/60))+':'+pad(s%60)
+}
+function build(n,m,time,r){
+  if(!Number.isInteger(n)||n<1||n>100||!Number.isInteger(m)||m<1||m>10000||
+     !Number.isInteger(r)||r<0||r>3600) throw Error('组数须为 1–100，距离为 1–10000 米，休息为 0–3600 秒，均为整数。')
+  if(!/^\d{1,3}:[0-5]\d$/.test(time))throw Error('请用分:秒填写每组泳时，例如 2:20。')
+  const [mm,ss]=time.split(':').map(Number), t=mm*60+ss
+  if(!t)throw Error('每组泳时必须大于零。')
+  const rows=[], phases=[]
+  for(let i=1;i<=n;i++){
+    const start=(i-1)*(t+r), end=start+t
+    rows.push([i,clock(start),clock(end),i*m])
+    phases.push({i,start,end,rest:false})
+    if(i<n&&r)phases.push({i,start:end,end:end+r,rest:true})
+  }
+  return {n,rows,phases,distance:n*m,active:n*t,total:n*t+(n-1)*r,pace:t*100/m}
+}
+function phaseAt(plan,elapsed){return plan.phases.find(p=>elapsed<p.end)}
+</script>
+<script>
+const $=id=>document.getElementById(id)
+let plan,offset=0,since=null,locked=false
+const elapsed=()=>offset+(since===null?0:(performance.now()-since)/1000)
+function render(){
+  const s=plan?Math.min(elapsed(),plan.total):0,p=plan&&phaseAt(plan,s)
+  if(plan&&!p){since=null;offset=plan.total}
+  $('face').classList.toggle('rest',!!p?.rest)
+  $('phase').textContent=!plan?'检查计划':!p?'训练结束':(locked&&since===null?'暂停 · ':'')+(p.rest?'休息':'游泳')+' · 第 '+p.i+' / '+plan.n+' 组'
+  $('time').textContent=p?clock(Math.ceil(p.end-s)):'0:00'
+  $('hint').textContent=plan?'已过 '+clock(Math.floor(s))+'　/　全程 '+clock(plan.total):'请修正下方输入'
+  $('bar').value=plan?s/plan.total:0
+  $('toggle').textContent=!p&&plan?'再来一次':since!==null?'暂停':locked?'继续':'开始'
+  $('toggle').disabled=!plan
+  $('skip').disabled=!locked||!p
+  $('params').disabled=$('example').disabled=locked
+}
+function update(){
+  offset=0;since=null;locked=false;plan=null;$('error').textContent=''
+  try{
+    plan=build($('sets').valueAsNumber,$('meters').valueAsNumber,$('swim').value.trim(),$('rest').valueAsNumber)
+    $('dist').textContent=plan.distance+' m'
+    for(const k of ['active','total','pace'])$(k).textContent=clock(plan[k])
+    $('rows').innerHTML=plan.rows.map(row=>'<tr>'+row.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')
+  }catch(e){$('error').textContent=e.message}
+  $('plan').hidden=!plan;render()
+}
+$('params').oninput=update
+$('example').onclick=()=>{for(const el of $('params').elements)el.value=el.defaultValue;update()}
+$('reset').onclick=update
+$('toggle').onclick=()=>{
+  if(since!==null){offset=elapsed();since=null}
+  else{if(offset>=plan.total)offset=0;locked=true;since=performance.now()}
+  render()
+}
+$('skip').onclick=()=>{offset=phaseAt(plan,elapsed())?.end??plan.total;if(since!==null)since=performance.now();render()}
+$('save').onclick=()=>{
+  const csv=['组次,出发,到边,累计米数',...plan.rows.map(row=>row.join(','))].join('\r\n')
+  const a=document.createElement('a')
+  a.href=URL.createObjectURL(new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8'}))
+  a.download='pool-set.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500)
+}
+update();setInterval(()=>{if(since!==null)render()},100)
+</script>
+</html>
